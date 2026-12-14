@@ -1,30 +1,94 @@
-# Miogames Engine
+# Miogames Engine · Vice Nights
 
-Windows x64 custom D3D12 compatibility runtime and Vice Nights desktop launcher. Source snapshot of 14 December 2026. Primary development machine uses a Ryzen 5 8400F, RTX 3060 12 GB and 16 GB of system memory.
+**A Windows x64 Direct3D 12 compatibility runtime and a custom desktop launcher.** Tune rendering, traffic, crowds and memory use in one place. The launcher closes automatically when the game window opens.
 
-## What is included
+[Features](#features) · [Profiles](#profiles) · [Build](#build-on-windows) · [First launch](#first-launch) · [Troubleshooting](#troubleshooting) · [Credits](#provenance-and-license)
 
-- Rust engine with shader translation, direct mesh dispatch dimensions, command list iteration without intermediate vectors, and pooled buffer recovery after temporary allocation failures.
-- Miogames WPF launcher with graphics profiles, optional traffic and crowd tuning, low-motion background, preflight checks, separate mod save paths and automatic launcher exit when the game window appears.
-- Optional frame generation configuration. The counter reports engine FPS. Displayed frames and native performance differ. There is no guaranteed frame rate.
+> **Source release · 14 December 2026.** Build the software locally and provide your own legally authorized game files. This repository includes no game package, keys, personal saves, compiled executables, runtime DLLs or mods.
 
-No game package, saves, cache, personal settings, logs, SDK DLLs, mods or compiled launcher are distributed. Use only content you have permission to run. The launcher starts without a game path. Select your own executable with Browse.
+## Features
+
+| Area | Controls and behavior |
+| --- | --- |
+| Vice Nights desktop | Sunset skyline with moving traffic and birds. Pause the scene manually or let it pause when the launcher loses focus. |
+| Graphics | 720p, 1080p or 1440p output, borderless or windowed mode, DLSS Performance, Balanced or Quality, and 30, 40 or 60 FPS targets. |
+| World detail | Independent draw distance, crowd and traffic settings. Density adjustments depend on game version. |
+| Image quality | Full texture detail or one to two mip levels lower. RCAS and CAS sharpening with strength up to 50%. |
+| Latency and motion | NVIDIA Reflex, optional Boost and optional 2×, 3× or 4× frame generation requests. Availability depends on the hardware, driver and installed components. |
+| Saves and input | Controller support, save snapshots and restore controls. Optional Menyoo sessions use a separate story save. |
+| Diagnostics | Check available RAM, virtual memory, disk space and runtime files. Review session logs for frame times, draw counts and memory samples. |
+
+### Engine changes
+
+- Translate shaders, load replacement HLSL compiled by DXC and reuse cached pipelines.
+- Iterate command lists without allocating an intermediate vector per list. Preserve submission order and dependency checks.
+- Forward all three dimensions of valid direct mesh dispatches. Indirect mesh dispatch support remains limited.
+- Retry pooled buffer growth after temporary memory shortages. Reuse cleared CPU mip buffers within a bounded pool.
+- Handle a known MFG shutdown fault after the game window closes. The launcher checks the previous session on the next start.
+
+## Profiles
+
+The primary test PC uses an RTX 3060 12 GB, a Ryzen 5 8400F and 16 GB RAM. On similar hardware, start with **Adaptive**, 1080p and frame generation off. All four presets start at a 30 FPS target.
+
+| Home preset | DLSS | World settings |
+| --- | --- | --- |
+| Adaptive | Performance | Starts with reduced detail and adjusts during sustained load |
+| Performance | Performance | Fixed reduced detail with conservative memory settings |
+| Balanced | Balanced | Standard world detail |
+| Cinematic | Quality | Standard world detail and a higher internal rendering resolution |
+
+In **Tuning**, choose **Lighter city** to preview 60% draw distance, 50% crowds and 50% traffic. **Sharper DLSS** previews RCAS at 20%. Click **Save tuning** to apply. Manual city settings switch Adaptive to fixed Performance. **Reset tuning** followed by **Save tuning** clears the overrides.
 
 ## Build on Windows
 
-Use Visual Studio C++ Build Tools, the Windows SDK including DXC, the Rust toolchain in rust-toolchain.toml, Windows PowerShell 5.1 and .NET Framework 4.x. Run from the project root in Developer PowerShell. This launcher targets the original E: layout. Use a fresh installation or back up your existing runtime before copying anything. Keep the compiler output in the default target directory.
+Use Visual Studio C++ Build Tools, the Windows SDK with DXC, the [pinned Rust toolchain](rust-toolchain.toml), Windows PowerShell 5.1 and .NET Framework 4.x. Run from the project root in Developer PowerShell with the default Cargo target directory.
 
-    cargo build --locked --release -p larp --bin vodka
-    cargo test --locked -p larp-gpu --lib -- sendprep:: mesh_dispatch_dimensions heaps::
-    powershell.exe -NoProfile -File .\miogames\Build-Launcher.ps1
-    $rt = 'E:\Neptune-Custom\runtime'
-    Copy-Item .\target\release\vodka.exe $rt
-    Copy-Item .\target\shader-replace "$rt\shader-replace-055" -Recurse
-    & "$rt\vodka.exe" --help
+**Drive layout** — The current launcher uses `E:\Neptune-Custom` for runtime data. If you have no E: drive, adapt the paths in the [launcher](miogames/source/Miogames.ps1), [bootstrap](miogames/source/Bootstrap.cs) and [build script](miogames/Build-Launcher.ps1) first.
 
-Provide D3D12 Agility, SDL3 and DLSS in the runtime directory. Review scripts/get-runtimes.ps1 before explicitly requesting downloads from the vendors. For the normal path use only D3D12, DLSS and SDL3. Keep the launcher beside its source folder. Run miogames\Miogames.exe, select Browse and use Check setup. The System page contains original deployment path examples. The separate launcher/ directory belongs to upstream VODKA.
+~~~powershell
+cargo build --locked --release -p larp --bin vodka
+cargo test --locked -p larp-gpu --lib -- sendprep:: mesh_dispatch_dimensions heaps::
+powershell.exe -NoProfile -File .\miogames\Build-Launcher.ps1
+~~~
 
-MFG is off by default. RTX 30-series support relies on an unofficial unsigned third-party mod. The optional hashes and expected layout are in miogames/source/FrameGen.ps1. Menyoo and ViceHook are likewise optional and verified separately. Do not substitute unknown binaries or disable signature checks. Saves stay outside this checkout.
+For a fresh installation, copy the outputs to the runtime directory. Back up existing installations before upgrading.
+
+~~~powershell
+$rt = 'E:\Neptune-Custom\runtime'
+if ((Test-Path "$rt\vodka.exe") -or (Test-Path "$rt\shader-replace-055")) {
+    throw 'Existing installation found. Back it up before replacing files.'
+}
+Copy-Item .\target\release\vodka.exe $rt
+Copy-Item .\target\shader-replace "$rt\shader-replace-055" -Recurse
+~~~
+
+Review the [runtime download script](scripts/get-runtimes.ps1) first. The following command requests only D3D12 Agility, DLSS and SDL3 from their publishers. Omitting the component list requests additional downloads.
+
+~~~powershell
+.\scripts\get-runtimes.ps1 -Destination $rt -Components D3D12,DLSS,SDL3
+& "$rt\vodka.exe" --help
+powershell.exe -NoProfile -STA -File .\miogames\source\Miogames.ps1 -SelfTest
+~~~
+
+## First launch
+
+1. Run `.\miogames\Miogames.exe`. Keep its `source` folder beside it. The separate `launcher/` directory contains the upstream VODKA launcher.
+2. Select **Browse** and choose your local game executable. The published launcher starts with a blank game path.
+3. Click **Check setup**. Menyoo is optional for normal Play.
+4. Select **Adaptive** and **Play**. The first launch can take longer while shaders compile. Miogames closes once it detects the game window. Reopen it after play to inspect logs.
+
+### Optional features
+
+**Frame generation** starts off. On the RTX 3060 the MFG path relies on an unofficial unsigned third-party mod. The [file checks](miogames/source/FrameGen.ps1) expect Streamline and MFG-Unlocker under `miogames/FrameGen-1.7.3/` in separate `streamline/` and `mfg/` folders. A matching hash confirms file identity only. Use components you trust. MFG requests Reflex On. Start at 2× and disable it if latency, artifacts or crashes increase.
+
+**Menyoo** uses separately supplied ViceHook and Menyoo files. The [launcher checks](miogames/source/Miogames.ps1) require matching versions and the expected data folder under `E:\Neptune-Custom\mods\MenyooVI`. Create a normal save first. The first modded launch copies existing progress into `menyoo-data`. Subsequent progress stays separate. Open the menu with **F3** or **RB + D-pad left**. Both Play buttons use the selected frame generation mode.
+
+## Troubleshooting
+
+- **Low FPS** — Compare the same route after warming the cache, with frame generation off. The engine counter measures rendered frames. Interpolated frames can improve displayed motion without speeding up the simulation. No frame rate is guaranteed.
+- **Memory pressure** — Close unused apps, choose Performance or lower texture detail one level. Reducing resolution may have little effect in CPU-heavy scenes.
+- **Launch failure** — Inspect the first error in Logs. Check runtime paths and optional component versions. Share only redacted excerpts.
+- **Compatibility** — Windows x64 and NVIDIA are the primary target. Other GPUs, game versions and mod combinations may behave differently. Graphics artifacts and stutter can still occur.
 
 ## Provenance and license
 
