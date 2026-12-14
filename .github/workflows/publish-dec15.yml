@@ -1,0 +1,75 @@
+name: Publish December 15 update
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '11,30,53 4 15 12 *'
+    - cron: '24 5 15 12 *'
+permissions: {}
+concurrency: publish-miogames-20261215
+jobs:
+  publish:
+    if: github.repository == 'Miogames/Miogames-Engine' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      done: ${{ steps.release.outputs.done }}
+    steps:
+      - id: release
+        name: Verify patch and enforce the publication window
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          start=$(date -ud '2026-12-15 04:30 UTC' +%s)
+          now=$(date -u +%s)
+          if (( now >= start + 36000 )); then exit 0; fi
+          repo="$GITHUB_REPOSITORY"
+          base=581877bf72087c9b4ec9092acd8f904ad5b83bfa
+          patch="$RUNNER_TEMP/update.patch"
+          gh auth setup-git
+          git init -q -b main
+          git remote add origin "https://github.com/$repo.git"
+          git fetch -q origin main
+          head=$(git rev-parse origin/main)
+          if git log --format=%B "$base..$head" | grep -Fx 'Miogames-Patch: d84b109b62224bf6' >/dev/null; then
+            echo 'done=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge-base --is-ancestor "$base" "$head"
+          git diff --quiet "$base" "$head" -- . ':(exclude).github/workflows/publish-dec15.yml'
+          gh api "repos/$repo/releases/assets/880829144" -H 'Accept: application/octet-stream' > "$patch"
+          echo "d84b109b62224bf6aaa68e159cad4fc184f1a07d2e15d62dc183323d49a99e86  $patch" | sha256sum -c -
+          git read-tree "$head"
+          git apply --cached --whitespace=nowarn "$patch"
+          test "$(git diff --cached --name-only "$head" | wc -l)" -eq 15
+          tree=$(git write-tree)
+          echo "Verified all 15 changes."
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
+            echo "Verification only. No push."
+            exit 0
+          fi
+          delay=$((start - $(date -u +%s)))
+          if (( delay > 1200 )); then exit 0; fi
+          if (( delay > 0 )); then sleep "$delay"; fi
+          test "$(date -u +%s)" -ge "$start"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" -p "$head" -m 'Correct six shadow shaders, preserve pipeline cache on device loss and add streaming priority' -m 'Miogames-Patch: d84b109b62224bf6')
+          git push origin "$commit:refs/heads/main"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$commit"
+          echo "Published https://github.com/$repo/commit/$commit" >> "$GITHUB_STEP_SUMMARY"
+          echo 'done=true' >> "$GITHUB_OUTPUT"
+  retire:
+    needs: publish
+    if: needs.publish.outputs.done == 'true' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Disable this one-time schedule
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/publish-dec15.yml/disable"
