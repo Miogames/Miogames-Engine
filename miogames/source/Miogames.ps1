@@ -22,7 +22,7 @@ foreach($rule in @(@('Mfg','Off','2x','3x','4x'),@('Resolution','1280x720','1920
 $script:Process=$null;$script:Mode='';$script:Started=Get-Date;$script:CurrentLog='';$script:StopRequested=$false
 $script:Window=[Windows.Markup.XamlReader]::Load([Xml.XmlReader]::Create((Join-Path $PSScriptRoot 'Launcher.xaml')))
 $script:UI=@{}
-foreach($name in @('TuneDistance','TunePedestrians','TuneVehicles','TuneTextures','TuneClarity','TuneFilterMode','TuneScreenMode','TuneLatency','CityTune','SharpTune','ClearTune','TuneHint','ApplyTune','Motion','QuickOff','Quick2x','Quick3x','Quick4x','QuickModes','ModCaption','VerifySetup','FgMode','FgStatus','ApplyFg','Tabs','Sun','AdaptiveCard','Now','FpsGraph','TimeGraph','Loads','Budgets','ShaderInfo','ShaderBar','AdaptiveStatus','Optimize','Recover','Comparison','EngineBadge','HomeSummary','SmoothCard','BalancedCard','QualityCard','BrowseGame','GamePath','Play','Menyoo','Stop','Status','Fps','Ram','FrameTime','GpuName','CpuName','MemoryName','Resolution','DlssMode','FrameCap','WorldDetail','SaveGraphics','OpenSaves','BackupSaves','OpenBackups','Snapshots','RestoreSave','SaveStatus','LogPath','Pacing','Workload','OpenLogs','LogText','CheckEngine','OpenProject','SystemStatus')){
+foreach($name in @('TuneDistance','TunePedestrians','TuneVehicles','TuneTextures','TuneClarity','TuneFilterMode','TuneScreenMode','TuneLatency','TuneStreaming','CityTune','SharpTune','ClearTune','TuneHint','ApplyTune','Motion','QuickOff','Quick2x','Quick3x','Quick4x','QuickModes','ModCaption','VerifySetup','FgMode','FgStatus','ApplyFg','Tabs','Sun','AdaptiveCard','Now','FpsGraph','TimeGraph','Loads','Budgets','ShaderInfo','ShaderBar','AdaptiveStatus','Optimize','Recover','Comparison','EngineBadge','HomeSummary','SmoothCard','BalancedCard','QualityCard','BrowseGame','GamePath','Play','Menyoo','Stop','Status','Fps','Ram','FrameTime','GpuName','CpuName','MemoryName','Resolution','DlssMode','FrameCap','WorldDetail','SaveGraphics','OpenSaves','BackupSaves','OpenBackups','Snapshots','RestoreSave','SaveStatus','LogPath','Pacing','Workload','OpenLogs','LogText','CheckEngine','OpenProject','SystemStatus')){
  $script:UI[$name]=$script:Window.FindName($name);if(-not $script:UI[$name]){throw "Missing UI element $name"}
 }
 . (Join-Path $PSScriptRoot 'Monitor.ps1')
@@ -306,7 +306,11 @@ if($SelfTest){
  if($v.LARP_DRAW_SCALE -ne '0.6' -or $v.LARP_TRAFFIC_DENSITY -ne '0.5' -or $v.LARP_CROWD_DENSITY -ne '0.5' -or $v.LARP_SHARPENER -ne 'rcas' -or $v.LARP_SHARPENING -ne '0.2' -or $v.LARP_TEXTURE_DETAIL -ne '1' -or $v.LARP_DISPLAY_MODE -ne 'windowed' -or $v.ContainsKey('LARP_REFLEX')){throw 'Tuning failed'}
  $demo.Mfg='Off';if((Get-EngineEnvironment $demo).LARP_REFLEX -ne 'off'){throw 'Reflex mapping failed'}
  Read-Tuning @{} $script:Config
- 'PASS: tuning controls and Reflex compatibility'
+ $demo.Streaming='Below normal'
+ if((Get-EngineEnvironment $demo).LARP_DSTORAGE_PRIORITY -ne 'below'){throw 'Streaming setting failed'}
+ $demo.Streaming='Default'
+ if((Get-EngineEnvironment $demo).ContainsKey('LARP_DSTORAGE_PRIORITY')){throw 'Streaming reset failed'}
+ 'PASS: streaming priority, tuning controls and Reflex compatibility'
  if(Test-Path $script:FgRoot){Test-FgMapping}
  if(Test-Path (Join-Path $script:EngineRoot 'mods\MenyooVI')){
  $standard=Get-EngineEnvironment $script:Config

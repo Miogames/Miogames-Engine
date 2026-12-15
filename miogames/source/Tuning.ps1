@@ -6,6 +6,7 @@ Textures=@{Env='LARP_TEXTURE_DETAIL';Values=@{'Full'='0';'-1 level'='1';'-2 leve
 Clarity=@{Env='LARP_SHARPENING';Values=@{'Off'='off';'10%'='0.1';'20%'='0.2';'30%'='0.3';'40%'='0.4';'50%'='0.5'}}
 FilterMode=@{Env='LARP_SHARPENER';Values=@{'RCAS'='rcas';'CAS'='cas'}}
 ScreenMode=@{Env='LARP_DISPLAY_MODE';Values=@{'Borderless'='borderless';'Windowed'='windowed'}}
+Streaming=@{Env='LARP_DSTORAGE_PRIORITY';Values=@{'Normal'='normal';'Below normal'='below'}}
 Latency=@{Env='LARP_REFLEX';Values=@{'On'='on';'Boost'='boost';'Off'='off'}}
 }
 function Read-Tuning($from,$to){

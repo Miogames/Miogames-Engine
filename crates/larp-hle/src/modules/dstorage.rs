@@ -581,17 +581,37 @@ fn depth_now() -> (usize, usize) {
         .fold((0, 0), |(w, r), l| (w + l.reads.len(), r + l.running.len()))
 }
 
+// MiniXS 4265fff9 scheduling option. Preserve this fork's normal default
+// so background decompression does not starve on busy six-core machines.
+#[cfg(windows)]
+fn mio_worker_priority(raw: Option<&str>) -> i32 {
+    use windows_sys::Win32::System::Threading::{THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL};
+    match raw {
+        Some(s) if s.trim().eq_ignore_ascii_case("below") => THREAD_PRIORITY_BELOW_NORMAL,
+        _ => THREAD_PRIORITY_NORMAL,
+    }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn mio_worker_priority_is_opt_in() {
+    use windows_sys::Win32::System::Threading::{THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL};
+    for raw in [None, Some("normal"), Some("unknown")] {
+        assert_eq!(mio_worker_priority(raw), THREAD_PRIORITY_NORMAL);
+    }
+    assert_eq!(mio_worker_priority(Some(" BELOW ")), THREAD_PRIORITY_BELOW_NORMAL);
+}
+
 /// A worker: runs the next read of the most deserving queue.
 fn work(scheduler: &'static Scheduler) {
     #[cfg(windows)]
-    // SAFETY: pseudo-handle is valid for the current thread; keep decompression at NORMAL
-    // so Windows never starves world/map streaming behind game threads on 6C/12T CPUs (#185),
-    // while audio workers stay protected at HIGHEST / TIME_CRITICAL.
-    unsafe {
-        windows_sys::Win32::System::Threading::SetThreadPriority(
-            windows_sys::Win32::System::Threading::GetCurrentThread(),
-            windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL,
-        );
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+        let priority = mio_worker_priority(std::env::var("LARP_DSTORAGE_PRIORITY").ok().as_deref());
+        // SAFETY: the pseudo-handle refers only to this worker.
+        if unsafe { SetThreadPriority(GetCurrentThread(), priority) } == 0 {
+            tracing::warn!(priority, "DirectStorage worker priority request failed");
+        }
     }
     let mut lanes = scheduler.lock();
     loop {

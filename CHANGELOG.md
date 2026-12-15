@@ -1,5 +1,12 @@
 # Changelog
 
+## Miogames shadow and stability update • 15 December 2026
+
+- Correct nested buffer offsets in five shadow ray shaders and keep the full-resolution shared-memory read in bounds. Added regression tests. Adapted from [Legend](https://github.com/fixafail/Legend/commit/1294e67ebf622141521629c7d12c5a88452a6616) and its [full-resolution fix](https://github.com/fixafail/Legend/commit/c1909b88990ee67f2468b35f33e5881693f1a61c).
+- Preserve cached pipelines when the graphics device is lost. Adapted from [LarpCity](https://github.com/larpcity/larp/commit/8ab031e037b0ef2c00b355c604c437bb01341244).
+- Add optional lower streaming CPU priority under Tuning. Normal remains the default. Inspired by [MiniXS](https://github.com/Androtim/MiniXS/commit/4265fff914e55765fe94ad411083e1b1c24d7990).
+- Rebuild and deploy the replacement shaders with their existing view files. Visual improvement and gameplay FPS remain unverified.
+
 ## 0.5.5 — Warm Pipeline Manifest, Red Smoke Compiler Fix, Ray Reconstruction Moiré Fix, 16:10, Languages & Launcher Polish
 
 > **First launch after upgrading (~5–7 min one-time, >92% cache preserved):** Fixing the `narrow_guarded_selects` shader compiler bug triggers a one-time CPU DXIL re-translation and recompiles only the ~5% of pipelines (`~5,520` of `107,356`) whose DXIL actually changed — **over 92% of your existing D3D12 pipeline blobs remain cached on disk**. Every launch after that uses the new **Warm Pipeline Manifest** (`warm-manifest-v1.bin`) and completes startup in **~10 seconds**.

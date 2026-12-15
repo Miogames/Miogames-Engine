@@ -1080,9 +1080,9 @@ impl HostPipeline {
         let has_inputs =
             compute.is_none() && mesh.is_none() && !zero_gs_rect && g.is_some_and(|g| !g.inputs.is_empty());
         let flags = root_flags(compute.is_some(), mesh.is_some(), has_pixel, has_inputs, host.mesh_shaders());
-        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, flags) {
+        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, flags).map_err(|e| super::blobs::failure(&host.device, e)) {
             Ok(root) => root,
-            Err(e) if can_fallback => {
+            Err(e) if can_fallback && !super::blobs::lost(e.code()) => {
                 tracing::warn!(
                     error = %e,
                     ?shaders,
@@ -1125,6 +1125,7 @@ impl HostPipeline {
             // leaves this line without the "made" line after it.
             tracing::trace!(?shaders, "host pipeline: creating");
             let made = super::blobs::pipeline(
+                &host.device,
                 &name,
                 "compute",
                 // SAFETY: the description points at live data; the cached
@@ -1137,7 +1138,7 @@ impl HostPipeline {
                 Ok(pso) => pso,
                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
                 Err(_) if super::blobs::passed_over() => return None,
-                Err(e) if can_fallback => {
+                Err(e) if can_fallback && !super::blobs::lost(e.code()) => {
                     tracing::warn!(
                         error = %e,
                         ?shaders,
@@ -1224,7 +1225,7 @@ impl HostPipeline {
                 Ok(pso) => pso,
                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
                 Err(_) if super::blobs::passed_over() => return None,
-                Err(e) if can_fallback => {
+                Err(e) if can_fallback && !super::blobs::lost(e.code()) => {
                     tracing::warn!(
                         error = %e,
                         ?shaders,
@@ -1344,6 +1345,7 @@ impl HostPipeline {
                 return graphics_depth_bounds_pipeline(&host.device, &root, desc, g.depth1(), name);
             }
             super::blobs::pipeline(
+                &host.device,
                 name,
                 "graphics",
                 // SAFETY: the description points at live data; the cached
@@ -1361,7 +1363,7 @@ impl HostPipeline {
             // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
             return None;
         }
-        if made.is_err() && rect_gs.is_some() {
+        if rect_gs.is_some() && made.as_ref().is_err_and(|e| !super::blobs::lost(e.code())) {
             // The host refused the geometry stage: once more without it.
             tracing::warn!(?shaders, "host pipeline: refused with the rectangle geometry stage, made again without it");
             host.log_messages();
@@ -1371,7 +1373,7 @@ impl HostPipeline {
         }
         let pso = match made {
             Ok(pso) => pso,
-            Err(e) if can_fallback => {
+            Err(e) if can_fallback && !super::blobs::lost(e.code()) => {
                 tracing::warn!(
                     error = %e,
                     ?shaders,
@@ -1504,6 +1506,7 @@ fn stream_pipeline<S>(
     };
     let device = device.cast::<ID3D12Device2>()?;
     super::blobs::pipeline(
+        &device,
         name,
         kind,
         |cached| match cached {

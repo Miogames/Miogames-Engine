@@ -948,6 +948,36 @@ pub(crate) fn report() {
 
 #[cfg(test)]
 mod tests {
+    // Adapted from fixafail/Legend c1909b8 and 1294e67. Cover the four
+    // other shadow-ray variants that use the same nested raw lookups.
+    #[test]
+    fn mio_shadow_lds_broadcast() {
+        let src = include_str!("../../../shaders/replace/4e816e1ef600ddcf.compute.hlsl");
+        assert!(src.contains("uint _6363 = _65[0u];"));
+        assert!(src.contains("_190 ? _6363 : _6333"));
+    }
+
+    #[test]
+    fn mio_shadow_slot_offsets() {
+        for (src, count) in [
+            (include_str!("../../../shaders/replace/559d9f0184e15fe3.compute.hlsl"), 65),
+            (include_str!("../../../shaders/replace/002e93a6cc2aa355.compute.hlsl"), 103),
+            (include_str!("../../../shaders/replace/07c93bfb77fecebb.compute.hlsl"), 100),
+            (include_str!("../../../shaders/replace/0e64f14fae060d04.compute.hlsl"), 121),
+            (include_str!("../../../shaders/replace/96ccb14ef981fd85.compute.hlsl"), 157),
+        ] {
+            let mut seen = 0;
+            for call in src.split("heap_srv_raw(").skip(1) {
+                let (slot, rest) = call.split_once(')').unwrap();
+                if let Some(addr) = rest.strip_prefix(".Load<uint>(") {
+                    assert!(addr.starts_with(&format!("shifted({slot}, ")), "wrong offset for {slot}");
+                    seen += 1;
+                }
+            }
+            assert_eq!(seen, count);
+        }
+    }
+
     use super::{ReplacementHash, key, retired};
 
     #[test]

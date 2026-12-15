@@ -613,6 +613,59 @@ static COUNTS: Counts = Counts {
     blob_bytes: [const { AtomicU64::new(0) }; 3],
 };
 
+// Adapted from larpcity/larp 8ab031e0 (GPL-3.0-or-later).
+// A lost device cannot validate a cache entry. Preserve it for the next run.
+pub(super) fn lost(code: windows::core::HRESULT) -> bool {
+    use windows::Win32::Graphics::Dxgi::*;
+    matches!(code, DXGI_ERROR_DEVICE_HUNG | DXGI_ERROR_DEVICE_REMOVED
+        | DXGI_ERROR_DEVICE_RESET | DXGI_ERROR_DRIVER_INTERNAL_ERROR)
+}
+
+fn classify_failure(
+    error: windows::core::Error,
+    probe: impl FnOnce() -> windows::core::Result<()>,
+) -> windows::core::Error {
+    if lost(error.code()) {
+        return error;
+    }
+    match probe() {
+        Err(reason) if lost(reason.code()) => reason,
+        _ => error,
+    }
+}
+
+pub(super) fn failure(device: &ID3D12Device, error: windows::core::Error) -> windows::core::Error {
+    // SAFETY: the caller holds the live D3D12 device for the creation call.
+    classify_failure(error, || unsafe { device.GetDeviceRemovedReason() })
+}
+
+#[cfg(test)]
+mod mio_loss_tests {
+    use super::{classify_failure, lost};
+    use windows::Win32::Foundation::{E_INVALIDARG, E_OUTOFMEMORY, E_FAIL};
+    use windows::Win32::Graphics::Dxgi::*;
+
+    #[test]
+    fn direct_loss_skips_probe() {
+        for code in [DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED,
+            DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DRIVER_INTERNAL_ERROR] {
+            assert!(lost(code));
+            assert_eq!(classify_failure(code.into(), || panic!("unexpected probe")).code(), code);
+        }
+    }
+
+    #[test]
+    fn only_confirmed_loss_changes_retry_policy() {
+        let reason = classify_failure(E_FAIL.into(), || Err(DXGI_ERROR_DEVICE_HUNG.into()));
+        assert!(lost(reason.code()));
+        for code in [E_INVALIDARG, E_OUTOFMEMORY] {
+            assert!(!lost(code));
+            assert_eq!(classify_failure(code.into(), || Ok(())).code(), code);
+            assert_eq!(classify_failure(code.into(), || Err(E_FAIL.into())).code(), code);
+        }
+    }
+}
+
 /// Blobs the host refused at creation, by result code.
 static REFUSED: Mutex<BTreeMap<i32, u64>> = Mutex::new(BTreeMap::new());
 
@@ -629,10 +682,12 @@ static QUEUED: Mutex<Option<HashMap<String, Arc<[u8]>>>> = Mutex::new(None);
 /// only on a pipeline worker while the writers' queue is full ([`queue`]),
 /// at most [`ROOM_PATIENCE`], and never on a title thread.
 pub(crate) fn pipeline(
+    device: &ID3D12Device,
     name: &str,
     kind: &str,
     create: impl Fn(Option<&[u8]>) -> windows::core::Result<ID3D12PipelineState>,
 ) -> windows::core::Result<ID3D12PipelineState> {
+    let create = |blob: Option<&[u8]>| create(blob).map_err(|e| failure(device, e));
     if pass_over_if_on_disk(kind, name) {
         return Err(windows::core::Error::from(windows::Win32::Foundation::E_ABORT));
     }
@@ -659,6 +714,7 @@ pub(crate) fn pipeline(
                     });
                     return Ok(pso);
                 }
+                Err(e) if lost(e.code()) => return Err(e),
                 Err(e) => {
                     invalidate_indexed(name);
                     let first = {
